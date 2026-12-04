@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "626212116914",
+    "project_id": "mirror-walk",
+    "storage_bucket": "mirror-walk.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:626212116914:android:568d565b27654e15f0acab",
+        "android_client_info": {
+          "package_name": "com.mirrorwalk"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "626212116914-fbc70767imddcr3v1rae8ff6prud9rom.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mirrorwalk",
+            "certificate_hash": "b32d38e1e92b498aacf49aa6b731848b86fbeedf"
+          }
+        },
+        {
+          "client_id": "626212116914-dr8sklga8sjlgn6gihogpa2if1d302ga.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC2eXabLEsg2Zgb1xdAcvEYb4UTc4qVAj4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "626212116914-dr8sklga8sjlgn6gihogpa2if1d302ga.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

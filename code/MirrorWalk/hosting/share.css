@@ -1,0 +1,17 @@
+:root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; background: #000; color: #f2f6f0; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 42rem; padding: 1.25rem; margin: 0 auto; }
+header { display: flex; align-items: center; gap: .75rem; color: #39ff14; font-weight: 800; }
+header img { border-radius: 50%; }
+article { margin: 1.5rem 0; border: 1px solid #333; background: #121212; padding: 1rem; border-radius: 1.25rem; }
+h1 { overflow-wrap: anywhere; margin: .25rem 0 1rem; }
+#author, dt { color: #c5ccc4; margin: 0; }
+#caption { white-space: pre-wrap; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; background: #0a0a0a; padding: .8rem; border-radius: .75rem; }
+dd { margin: 0; font-weight: 750; }
+.media { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
+.media img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: .75rem; }
+[hidden], .media img[hidden] { display: none; }
+.button { display: inline-block; padding: .7rem 1.25rem; color: #000; background: #39ff14; border-radius: 1.5rem; font-weight: 750; text-decoration: none; }
+.button:focus-visible { outline: 2px solid white; outline-offset: 3px; }

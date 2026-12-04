@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shared run · MirrorWalk</title>
+  <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MirrorWalk">
+  <meta property="og:title" content="A run shared on MirrorWalk">
+  <meta property="og:description" content="View the route and run stats, or open this post in MirrorWalk.">
+  <meta property="og:image" content="https://mirror-walk.web.app/mirrorwalk.png">
+  <meta property="og:image:alt" content="MirrorWalk runner logo">
+  <link rel="icon" href="/mirrorwalk.png">
+  <link rel="stylesheet" href="/share.css">
+  <script type="module" src="/post.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="/mirrorwalk.png" width="44" height="44" alt=""> MirrorWalk</header>
+    <p id="status" role="status">Loading shared run…</p>
+    <article hidden id="post">
+      <p id="author"></p>
+      <h1 id="title"></h1>
+      <dl id="stats">
+        <div><dt>Distance</dt><dd id="distance"></dd></div>
+        <div><dt>Pace</dt><dd id="pace"></dd></div>
+        <div><dt>Time</dt><dd id="time"></dd></div>
+      </dl>
+      <div class="media">
+        <img id="route" alt="Recorded route preview" hidden>
+        <img id="photo" alt="First photo attached to the run" hidden>
+      </div>
+      <p id="caption" hidden></p>
+    </article>
+    <a class="button" href="/get-app.html">Get the app</a>
+  </main>
+</body>
+</html>

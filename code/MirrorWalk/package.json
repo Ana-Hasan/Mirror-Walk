@@ -1,0 +1,10 @@
+{
+  "scripts": {
+    "test:firestore-rules": "node tools/run-firestore-rules.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.38.0"
+  }
+}

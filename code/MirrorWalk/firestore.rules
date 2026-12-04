@@ -1,0 +1,641 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function validUsername(username) {
+      return username is string
+        && username.matches('^[a-z0-9_]{3,20}$');
+    }
+
+    function validCounter(value) {
+      return value is int && value >= 0;
+    }
+
+    function profileWriteIsValid(userId) {
+      let profile = request.resource.data;
+      let reservationPath = /databases/$(database)/documents/usernames/$(profile.username);
+      return profile.keys().hasOnly([
+          'uid', 'displayName', 'username', 'bio', 'avatarUrl',
+          'avatarBase64', 'bannerBase64', 'activityCount', 'lastActivityPostId',
+          'followerCount', 'followingCount', 'followTarget', 'approvedSource', 'isPrivate', 'privacyVersion', 'createdAt', 'updatedAt'
+        ])
+        && profile.keys().hasAll([
+          'uid', 'displayName', 'username', 'bio', 'avatarUrl',
+          'avatarBase64', 'activityCount', 'lastActivityPostId',
+          'followerCount', 'followingCount', 'createdAt', 'updatedAt'
+        ])
+        && (profile.get('followTarget', null) == null || profile.followTarget is string)
+        && profile.get('isPrivate', false) is bool
+        && profile.get('privacyVersion', 0) is int
+        && profile.uid == userId
+        && profile.displayName is string
+        && profile.displayName.size() >= 1
+        && profile.displayName.size() <= 50
+        && validUsername(profile.username)
+        && profile.bio is string
+        && profile.bio.size() <= 160
+        && (profile.avatarUrl == null || profile.avatarUrl is string)
+        && (profile.avatarBase64 == null
+          || (profile.avatarBase64 is string && profile.avatarBase64.size() <= 90000))
+        && (profile.get('bannerBase64', null) == null
+          || (profile.bannerBase64 is string && profile.bannerBase64.size() <= 90000))
+        && validCounter(profile.activityCount)
+        && (profile.lastActivityPostId == null || profile.lastActivityPostId is string)
+        && validCounter(profile.followerCount)
+        && validCounter(profile.followingCount)
+        && profile.createdAt is timestamp
+        && profile.updatedAt is timestamp
+        && existsAfter(reservationPath)
+        && getAfter(reservationPath).data.uid == userId;
+    }
+
+    function postPath(postId) {
+      return /databases/$(database)/documents/posts/$(postId);
+    }
+
+    function privateAccount(uid) {
+      return get(person(uid)).data.get('isPrivate', false);
+    }
+    function canSee(uid) {
+      return signedIn() && (request.auth.uid == uid || !privateAccount(uid)
+        || exists(/databases/$(database)/documents/users/$(uid)/followers/$(request.auth.uid)));
+    }
+    function publicPost(postId) {
+      return exists(postPath(postId))
+        && get(postPath(postId)).data.visibility == 'public'
+        && canSee(get(postPath(postId)).data.authorUid);
+    }
+
+    function validPublicPostCreate(postId) {
+      let post = request.resource.data;
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let profile = get(userPath).data;
+      return post.keys().hasOnly([
+          'authorUid', 'authorDisplayName', 'authorUsername', 'authorAvatarUrl',
+          'authorAvatarBase64', 'localRunId', 'startedAt', 'endedAt',
+          'distanceMeters', 'durationMillis', 'averagePaceSecondsPerKm',
+          'routePointCount', 'routeChunkCount', 'photoCount', 'caption',
+          'visibility', 'routeThumbnailBase64', 'createdAt'
+        ])
+        && post.keys().hasAll([
+          'authorUid', 'authorDisplayName', 'authorUsername', 'authorAvatarUrl',
+          'authorAvatarBase64', 'localRunId', 'startedAt', 'endedAt',
+          'distanceMeters', 'durationMillis', 'averagePaceSecondsPerKm',
+          'routePointCount', 'routeChunkCount', 'photoCount', 'caption',
+          'visibility', 'routeThumbnailBase64', 'createdAt'
+        ])
+        && post.authorUid == request.auth.uid
+        && post.authorUid == profile.uid
+        && post.authorDisplayName == profile.displayName
+        && post.authorUsername == profile.username
+        && (post.authorAvatarUrl == null || post.authorAvatarUrl == profile.avatarUrl)
+        && (post.authorAvatarBase64 == null || post.authorAvatarBase64 == profile.avatarBase64)
+        && post.localRunId is int
+        && post.localRunId > 0
+        && post.startedAt is timestamp
+        && post.endedAt is timestamp
+        && post.endedAt >= post.startedAt
+        && post.distanceMeters is number
+        && post.distanceMeters > 0
+        && post.durationMillis is int
+        && post.durationMillis >= 0
+        && post.averagePaceSecondsPerKm is number
+        && post.averagePaceSecondsPerKm >= 0
+        && post.routePointCount is int
+        && post.routePointCount >= 2
+        && post.routePointCount <= 100000
+        && post.routeChunkCount is int
+        && post.routeChunkCount >= 1
+        && post.routeChunkCount <= 498
+        && post.photoCount is int
+        && post.photoCount >= 0
+        && post.photoCount <= 3
+        && post.caption is string
+        && post.caption.size() <= 280
+        && post.visibility == 'public'
+        && post.routeThumbnailBase64 is string
+        && post.routeThumbnailBase64.size() > 100
+        && post.routeThumbnailBase64.size() <= 90000
+        && post.createdAt is timestamp
+        && postId == request.auth.uid + '_' + string(post.localRunId);
+    }
+
+    function validActivityIncrement(userId) {
+      let profile = request.resource.data;
+      let newPostId = profile.lastActivityPostId;
+      let newPostPath = /databases/$(database)/documents/posts/$(newPostId);
+      return newPostId is string
+        && newPostId != resource.data.get('lastActivityPostId', null)
+        && profile.activityCount == resource.data.get('activityCount', 0) + 1
+        && profile.followerCount == resource.data.get('followerCount', 0)
+        && profile.followingCount == resource.data.get('followingCount', 0)
+        && existsAfter(newPostPath)
+        && !exists(newPostPath)
+        && getAfter(newPostPath).data.authorUid == userId
+        && getAfter(newPostPath).data.visibility == 'public';
+    }
+
+    // A profile counter may decrease only in the same batch that removes one of that
+    // user's existing public posts. lastActivityPostId carries the deleted post ID for
+    // this atomic check; the next publish replaces it with the new post ID.
+    function validActivityDecrement(userId) {
+      let profile = request.resource.data;
+      let deletedPostId = profile.lastActivityPostId;
+      // Use a safe path value while validating the type so null/missing profile state
+      // cannot itself cause a path-construction error during unrelated profile edits.
+      let safeDeletedPostId = deletedPostId is string && deletedPostId.size() > 0
+        ? deletedPostId
+        : '_invalid_';
+      let deletedPostPath = postPath(safeDeletedPostId);
+      return deletedPostId is string
+        && profile.activityCount == resource.data.get('activityCount', 0) - 1
+        && profile.activityCount >= 0
+        && profile.followerCount == resource.data.get('followerCount', 0)
+        && profile.followingCount == resource.data.get('followingCount', 0)
+        && exists(deletedPostPath)
+        && !existsAfter(deletedPostPath)
+        && get(deletedPostPath).data.authorUid == userId
+        && get(deletedPostPath).data.visibility == 'public';
+    }
+
+    function postAuthor(postId) {
+      return signedIn()
+        && exists(postPath(postId))
+        && get(postPath(postId)).data.authorUid == request.auth.uid;
+    }
+
+    function validRouteChunkCreate(postId) {
+      let parentPath = postPath(postId);
+      let chunk = request.resource.data;
+      return signedIn()
+        && existsAfter(parentPath)
+        && !exists(parentPath)
+        && getAfter(parentPath).data.authorUid == request.auth.uid
+        && chunk.keys().hasOnly(['sequence', 'points'])
+        && chunk.keys().hasAll(['sequence', 'points'])
+        && chunk.sequence is int
+        && chunk.sequence >= 0
+        && chunk.points is list
+        && chunk.points.size() >= 1
+        && chunk.points.size() <= 200;
+    }
+
+    function validPhotoCreate(postId) {
+      let parentPath = postPath(postId);
+      let photo = request.resource.data;
+      return signedIn()
+        && existsAfter(parentPath)
+        && !exists(parentPath)
+        && getAfter(parentPath).data.authorUid == request.auth.uid
+        && photo.keys().hasOnly(['sequence', 'image', 'thumbnail', 'contentType'])
+        && photo.keys().hasAll(['sequence', 'image', 'contentType'])
+        && photo.sequence is int
+        && photo.sequence >= 0
+        && photo.sequence < 3
+        && photo.sequence < getAfter(parentPath).data.photoCount
+        && photo.image is bytes
+        && photo.image.size() <= 184320
+        && (!photo.keys().hasAny(['thumbnail'])
+          || (photo.thumbnail is bytes && photo.thumbnail.size() <= 49152))
+        && photo.contentType == 'image/jpeg';
+    }
+
+    function validPhotoThumbnailCreate(postId, photoId) {
+      let parentPath = postPath(postId);
+      let photoThumbnail = request.resource.data;
+      let fullPhotoPath = /databases/$(database)/documents/posts/$(postId)/photos/$(photoId);
+      return signedIn()
+        && existsAfter(parentPath)
+        && !exists(parentPath)
+        && getAfter(parentPath).data.authorUid == request.auth.uid
+        && existsAfter(fullPhotoPath)
+        && getAfter(fullPhotoPath).data.sequence == photoThumbnail.sequence
+        && photoThumbnail.keys().hasOnly(['sequence', 'thumbnail'])
+        && photoThumbnail.keys().hasAll(['sequence', 'thumbnail'])
+        && photoThumbnail.sequence is int
+        && photoThumbnail.sequence >= 0
+        && photoThumbnail.sequence < 3
+        && photoThumbnail.sequence < getAfter(parentPath).data.photoCount
+        && photoThumbnail.thumbnail is bytes
+        && photoThumbnail.thumbnail.size() <= 49152;
+    }
+
+    function validCommentCreate(postId) {
+      let comment = request.resource.data;
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let profile = get(userPath).data;
+      return signedIn()
+        && publicPost(postId)
+        && comment.keys().hasOnly([
+          'authorUid', 'authorDisplayName', 'authorUsername', 'text', 'createdAt','parentId','rootId','replyToUsername'
+        ])
+        && comment.keys().hasAll([
+          'authorUid', 'authorDisplayName', 'authorUsername', 'text', 'createdAt'
+        ])
+        && comment.authorUid == request.auth.uid
+        && comment.authorDisplayName == profile.displayName
+        && comment.authorUsername == profile.username
+        && comment.text is string
+        && comment.text.size() >= 1
+        && comment.text.size() <= 500
+        && comment.text.trim().size() > 0 && comment.createdAt == request.time;
+    }
+
+    function person(id) {
+      return /databases/$(database)/documents/users/$(id);
+    }
+    function changedCount(id, field, delta) {
+      let before = get(person(id)).data;
+      let after = getAfter(person(id)).data;
+      return validCounter(after[field]) && after[field] == before.get(field, 0) + delta;
+    }
+    function pendingPath(source, target) {
+      return /databases/$(database)/documents/users/$(target)/followRequests/$(source);
+    }
+    function accepted(source, target) {
+      let path = pendingPath(source, target);
+      return request.auth.uid == target
+        && getAfter(person(target)).data.approvedSource == source
+        && get(path).data.version == get(person(target)).data.get('privacyVersion', 0)
+        && !existsAfter(path);
+    }
+    function followChange(source, target) {
+      let outgoing = /databases/$(database)/documents/users/$(source)/following/$(target);
+      let incoming = /databases/$(database)/documents/users/$(target)/followers/$(source);
+      let adding = existsAfter(outgoing);
+      let delta = adding ? 1 : -1;
+      return source != target
+        && (adding && privateAccount(target) ? accepted(source, target) : source == request.auth.uid)
+        && target is string && target.matches('^[^/]+$')
+        && exists(outgoing) != adding && exists(incoming) != adding
+        && existsAfter(incoming) == adding
+        && getAfter(person(source)).data.followTarget == target
+        && changedCount(source, 'followingCount', delta)
+        && changedCount(target, 'followerCount', delta);
+    }
+
+function threadPath(id) {
+      return /databases/$(database)/documents/directThreads/$(id);
+    }
+
+    function messagePath(threadId, id) {
+      return /databases/$(database)/documents/directThreads/$(threadId)/messages/$(id);
+    }
+
+    function canSendDirect(sender, recipient) {
+      return signedIn() && request.auth.uid == sender && sender != recipient
+        && sender.matches('^[A-Za-z0-9_-]{1,128}$') && recipient.matches('^[A-Za-z0-9_-]{1,128}$')
+        && exists(/databases/$(database)/documents/users/$(sender)/following/$(recipient));
+    }
+
+    match /directThreads/{threadId} {
+      function validThread() {
+        let thread = request.resource.data;
+        let first = thread.members[0];
+        let second = thread.members[1];
+        let path = messagePath(threadId, thread.lastMessageId);
+        let message = getAfter(path).data;
+        return thread.keys().hasOnly(['members','lastMessageId','updatedAt','preview','lastSender'])
+          && thread.members is list && thread.members.size() == 2
+          && first is string && second is string && first < second
+          && threadId == first + ':' + second
+          && thread.lastMessageId is string && thread.lastMessageId.matches('^[A-Za-z0-9]{20}$')
+          && thread.updatedAt == request.time && !exists(path)
+          && thread.lastSender == request.auth.uid && message.sender == request.auth.uid
+          && message.sender in thread.members && message.recipient in thread.members
+          && thread.preview == message.text;
+      }
+      allow get: if signedIn() && (request.auth.uid in resource.data.members
+        || (!exists(threadPath(threadId)) && request.auth.uid in threadId.split(':')));
+      allow list: if signedIn() && request.auth.uid in resource.data.members
+        && request.query.limit is int && request.query.limit <= 40;
+      allow create: if signedIn() && validThread();
+      allow update: if signedIn() && request.auth.uid in resource.data.members
+        && request.resource.data.members == resource.data.members && validThread();
+
+      match /messages/{id} {
+        function participant() {
+          return signedIn() && request.auth.uid in get(threadPath(threadId)).data.members;
+        }
+        function validMessage() {
+          let message = request.resource.data;
+          let thread = getAfter(threadPath(threadId)).data;
+          return id.matches('^[A-Za-z0-9]{20}$')
+            && message.keys().hasOnly(['sender','recipient','text','createdAt'])
+            && message.sender is string && message.recipient is string && canSendDirect(message.sender, message.recipient)
+            && message.createdAt == request.time && message.text is string
+            && message.text.size() <= 1000 && message.text.trim().size() > 0
+            && message.sender in thread.members && message.recipient in thread.members
+            && thread.lastMessageId == id && thread.updatedAt == request.time
+            && thread.preview == message.text && thread.lastSender == message.sender;
+        }
+        allow get: if participant();
+        allow list: if participant() && request.query.limit is int && request.query.limit <= 40;
+        allow create: if signedIn() && validMessage();
+      }
+    }
+
+    match /discovery/{uid} {
+      function matchesProfile() {
+        let p = getAfter(person(uid)).data;
+        let d = request.resource.data;
+        return validUsername(p.username) && p.uid == uid
+          && d == {
+            'displayName': p.displayName, 'username': p.username, 'bio': p.bio,
+            'avatarUrl': p.get('avatarUrl', null), 'avatarBase64': p.get('avatarBase64', null),
+            'activityCount': p.get('activityCount', 0), 'followerCount': p.get('followerCount', 0),
+            'createdAt': p.createdAt, 'isPrivate': p.get('isPrivate', false),
+            'activeAt': p.get('activityCount', 0) > 0 && !p.get('isPrivate', false) ? p.updatedAt : null
+          };
+      }
+      function updatedFollowers() {
+        return getAfter(person(uid)).data.get('followerCount', 0) != get(person(uid)).data.get('followerCount', 0);
+      }
+      allow get: if signedIn();
+      allow list: if signedIn() && request.query.limit is int && request.query.limit <= 12;
+      allow create, update: if signedIn() && (request.auth.uid == uid || updatedFollowers()) && matchesProfile();
+    }
+
+    match /directory/{bucket}/{kind}/{uid} {
+      function directoryKind() { return kind in ['names', 'handles']; }
+      function validEntry() {
+        let p = getAfter(person(uid)).data;
+        let term = kind == 'names' ? p.displayName.lower() : p.username;
+        return request.resource.data.keys().hasOnly(['term'])
+          && request.resource.data.term == term
+          && bucket == 'k' + (term.size() < 2 ? term : term[0:2]).replace('/', '~');
+      }
+      allow get: if signedIn() && directoryKind();
+      allow list: if signedIn() && directoryKind() && request.query.limit is int && request.query.limit <= 20;
+      allow create, update: if signedIn() && request.auth.uid == uid && directoryKind() && validEntry();
+      allow delete: if signedIn() && request.auth.uid == uid && directoryKind();
+    }
+
+    match /users/{recipient}/notifications/{id} {
+      function added(path) {
+        return !exists(path) && existsAfter(path);
+      }
+      function commentEvent(n) {
+        let path = /databases/$(database)/documents/posts/$(n.post)/comments/$(n.comment);
+        let c = getAfter(path).data;
+        return (n.kind == 'heart' && c.authorUid == recipient
+            && !(n.actor in get(path).data.get('likedBy', [])) && n.actor in c.likedBy)
+          || (!exists(path) && c.authorUid == n.actor &&
+            ((n.kind == 'comment' && get(postPath(n.post)).data.authorUid == recipient)
+            || (n.kind == 'reply' && c.parentId is string &&
+              get(/databases/$(database)/documents/posts/$(n.post)/comments/$(c.parentId)).data.authorUid == recipient)));
+      }
+      function validEvent(n) {
+        return n.keys().hasOnly(['actor','kind','post','comment','at'])
+          && n.actor == request.auth.uid && n.actor != recipient && n.at == request.time
+          && id == n.kind + ':' + n.actor + ':' + n.post + ':' + n.comment
+          && ((n.kind == 'follow' && n.post == '' && n.comment == ''
+              && added(/databases/$(database)/documents/users/$(recipient)/followers/$(n.actor)))
+            || (n.post.matches('[^/:]+') && publicPost(n.post) &&
+              ((n.kind == 'like' && n.comment == '' && get(postPath(n.post)).data.authorUid == recipient
+                && added(/databases/$(database)/documents/posts/$(n.post)/likes/$(n.actor)))
+              || (n.comment.matches('[^/:]+') && commentEvent(n)))));
+      }
+      allow read: if signedIn() && request.auth.uid == recipient;
+      allow create, update: if signedIn() && validEvent(request.resource.data);
+    }
+
+    match /users/{userId} {
+      match /achievements/{badgeId} {
+        function validPublicAward() {
+          let data = request.resource.data;
+          return badgeId == 'going_public'
+            && data.keys().hasOnly(['earnedAt','postId'])
+            && data.postId is string && data.postId.matches('^[^/]+$')
+            && !privateAccount(userId)
+            && get(postPath(data.postId)).data.authorUid == userId
+            && get(postPath(data.postId)).data.visibility == 'public';
+        }
+        allow get, list: if canSee(userId);
+        // Local Room data stays on device. Its awards are self-reported by the owner.
+        allow create: if signedIn() && request.auth.uid == userId
+          && request.resource.data.earnedAt == request.time
+          && ((badgeId in ['first_steps','five_k_finisher','ghost_buster','hot_streak']
+              && request.resource.data.keys().hasOnly(['earnedAt']))
+            || validPublicAward());
+      }
+      match /followRequests/{source} {
+        allow get: if signedIn() && request.auth.uid in [source, userId];
+        allow list: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == source && userId != source
+          && privateAccount(userId)
+          && !exists(/databases/$(database)/documents/users/$(userId)/followers/$(source))
+          && request.resource.data.keys().hasOnly(['version'])
+          && request.resource.data.version == get(person(userId)).data.get('privacyVersion', 0);
+        allow delete: if signedIn() && request.auth.uid in [source, userId];
+      }
+      match /following/{target} {
+        allow get, list: if canSee(userId);
+        allow create: if signedIn() && request.resource.data.keys().size() == 0 && followChange(userId, target);
+        allow delete: if signedIn() && followChange(userId, target);
+      }
+      match /followers/{source} {
+        allow get, list: if canSee(userId);
+        allow create: if signedIn() && request.resource.data.keys().size() == 0 && followChange(source, userId);
+        allow delete: if signedIn() && followChange(source, userId);
+      }
+      allow update: if signedIn() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followingCount','followTarget'])
+          && followChange(userId, request.resource.data.followTarget))
+        || (request.auth.uid != userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount'])
+          && followChange(request.auth.uid, userId))
+        || (request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount','approvedSource'])
+          && followChange(request.resource.data.approvedSource, userId))
+        || (request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isPrivate','privacyVersion'])
+          && request.resource.data.isPrivate is bool
+          && request.resource.data.isPrivate != resource.data.get('isPrivate', false)
+          && request.resource.data.privacyVersion == resource.data.get('privacyVersion', 0) + 1)
+      );
+      allow get: if signedIn();
+      allow list: if false;
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && profileWriteIsValid(userId)
+        && request.resource.data.activityCount == 0
+        && request.resource.data.lastActivityPostId == null
+        && request.resource.data.followerCount == 0
+        && request.resource.data.followingCount == 0;
+
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && profileWriteIsValid(userId)
+        && request.resource.data.get('isPrivate', false) == resource.data.get('isPrivate', false)
+        && request.resource.data.get('privacyVersion', 0) == resource.data.get('privacyVersion', 0)
+        && request.resource.data.get('approvedSource', null) == resource.data.get('approvedSource', null)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            request.resource.data.activityCount == resource.data.get('activityCount', 0)
+            && request.resource.data.lastActivityPostId == resource.data.get('lastActivityPostId', null)
+            && request.resource.data.followerCount == resource.data.get('followerCount', 0)
+            && request.resource.data.followingCount == resource.data.get('followingCount', 0)
+          )
+          || validActivityIncrement(userId)
+          || validActivityDecrement(userId)
+        );
+
+      allow delete: if false;
+    }
+
+    match /usernames/{username} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    function browseablePost(postId) {
+      let post = get(postPath(postId)).data;
+      return post.visibility == 'public' && !privateAccount(post.authorUid);
+    }
+
+    function publicWebShare(postId) {
+      return browseablePost(postId)
+        && get(/databases/$(database)/documents/webShares/$(postId)).data.createdAt
+          == get(postPath(postId)).data.createdAt;
+    }
+
+    match /webShares/{postId} {
+      function matchesPost() {
+        let preview = request.resource.data;
+        let post = get(postPath(postId)).data;
+        let keys = ['authorDisplayName','authorUsername','caption','distanceMeters','durationMillis',
+          'averagePaceSecondsPerKm','routeThumbnailBase64','photoCount','createdAt'];
+        return preview.keys().hasOnly(keys) && preview.keys().hasAll(keys)
+          && preview.authorDisplayName == post.authorDisplayName
+          && preview.authorUsername == post.authorUsername
+          && preview.caption == post.caption
+          && preview.distanceMeters == post.distanceMeters
+          && preview.durationMillis == post.durationMillis
+          && preview.averagePaceSecondsPerKm == post.averagePaceSecondsPerKm
+          && preview.routeThumbnailBase64 == post.routeThumbnailBase64
+          && preview.photoCount == post.photoCount && preview.createdAt == post.createdAt;
+      }
+      allow get: if browseablePost(postId)
+        && resource.data.createdAt == get(postPath(postId)).data.createdAt;
+      allow create, update: if signedIn() && browseablePost(postId) && matchesPost();
+      allow delete: if postAuthor(postId);
+    }
+
+    match /posts/{postId} {
+      allow get, list: if signedIn()
+        && (resource.data.authorUid == request.auth.uid ||
+          (resource.data.visibility == 'public' && canSee(resource.data.authorUid)));
+      allow create: if signedIn() && validPublicPostCreate(postId);
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.authorUid == request.auth.uid
+        && resource.data.visibility == 'public';
+
+      match /routeChunks/{chunkId} {
+        allow get, list: if signedIn() && publicPost(postId);
+        allow create: if validRouteChunkCreate(postId);
+        allow delete: if postAuthor(postId);
+        allow update: if false;
+      }
+
+      match /photos/{photoId} {
+        // Legacy posts without a separate thumbnail may share the first photo only.
+        allow get: if photoId == '00' && resource.data.sequence == 0 && publicWebShare(postId);
+        allow get, list: if signedIn() && publicPost(postId);
+        allow create: if validPhotoCreate(postId);
+        allow delete: if postAuthor(postId);
+        allow update: if false;
+      }
+
+      match /photoThumbnails/{photoId} {
+        allow get: if photoId == '00' && resource.data.sequence == 0 && publicWebShare(postId);
+        allow get, list: if signedIn() && publicPost(postId);
+        allow create: if validPhotoThumbnailCreate(postId, photoId);
+        allow delete: if postAuthor(postId);
+        allow update: if false;
+      }
+
+      match /likes/{uid} {
+        allow get: if signedIn() && uid == request.auth.uid && publicPost(postId);
+        // Like documents contain only the liking user's UID and timestamp. Signed-in
+        // readers of a public post can query this subcollection for an accurate count.
+        allow list: if signedIn() && publicPost(postId);
+        allow create: if signedIn()
+          && uid == request.auth.uid
+          && publicPost(postId)
+          && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.createdAt is timestamp;
+        allow delete: if signedIn() && publicPost(postId)
+          && (uid == request.auth.uid || get(postPath(postId)).data.authorUid == request.auth.uid);
+        allow update: if false;
+      }
+
+      function canDiscuss() { return signedIn() && publicPost(postId); }
+      allow update: if canDiscuss()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['discussionAt'])
+        && request.resource.data.discussionAt == request.time;
+
+      match /comments/{commentId} {
+        function refreshed() {
+          return getAfter(postPath(postId)).data.discussionAt == request.time;
+        }
+        function replyMatches(c) {
+          let parent = getAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(c.parentId)).data;
+          return c.rootId == (parent.get('parentId', null) == null ? c.parentId : parent.rootId)
+            && c.replyToUsername == parent.authorUsername;
+        }
+        function thread(c) {
+          return c.parentId == null
+            ? c.rootId == null && c.replyToUsername == null
+            : c.parentId is string && c.parentId.matches('^[^/]+$')
+              && c.parentId != commentId && c.rootId != commentId
+              && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(c.parentId))
+              && replyMatches(c);
+        }
+        function reaction() {
+          let old = resource.data.get('likedBy', []);
+          let next = request.resource.data.likedBy;
+          return next is list && next.size() <= 1000
+            && next == (request.auth.uid in old
+              ? old.removeAll([request.auth.uid]) : old.concat([request.auth.uid]));
+        }
+        allow get, list: if canDiscuss();
+        allow create: if canDiscuss() && validCommentCreate(postId)
+          && thread(request.resource.data) && refreshed();
+        allow delete: if canDiscuss()
+          && (resource.data.authorUid == request.auth.uid || postAuthor(postId))
+          && (!existsAfter(postPath(postId)) || refreshed());
+        allow update: if canDiscuss() && (
+          (resource.data.authorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text'])
+            && request.resource.data.text is string
+            && request.resource.data.text.trim().size() > 0
+            && request.resource.data.text.size() <= 500)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy']) && reaction())
+        );
+      }
+    }
+
+    match /follows/{followId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

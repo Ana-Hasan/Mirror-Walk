@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+node_modules/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+local.properties
+secrets.properties
+*.iml
+.idea/
